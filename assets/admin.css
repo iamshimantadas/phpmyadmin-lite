@@ -1,0 +1,20 @@
+.pmalite .pmalite-bar{margin:14px 0 6px}
+.pmalite .pmalite-warn{color:#b32d2e;font-weight:600;margin-right:8px}
+.pmalite .pmalite-meta{color:#50575e}
+.pmalite .pmalite-cards{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}
+.pmalite .pmalite-card{background:#fff;border:1px solid #dcdcde;border-radius:4px;padding:10px 16px;min-width:130px}
+.pmalite .pmalite-card b{display:block;font-size:22px;line-height:1.2}
+.pmalite .pmalite-card span{color:#50575e;font-size:12px}
+.pmalite .pmalite-filters{margin:12px 0;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.pmalite .pmalite-filters input[type=search]{min-width:240px}
+.pmalite .pmalite-chip.is-active{background:#2271b1;border-color:#2271b1;color:#fff}
+.pmalite .pmalite-table td,.pmalite .pmalite-table th{vertical-align:top}
+.pmalite .pmalite-table code{background:none;padding:0}
+.pmalite .pmalite-table details pre{white-space:pre-wrap;word-break:break-word;max-width:760px;margin:6px 0 0;background:#f6f7f7;padding:8px;border:1px solid #dcdcde}
+.pmalite .pmalite-table summary{cursor:pointer}
+.pmalite .pmalite-badge{display:inline-block;padding:1px 8px;border-radius:10px;font-size:11px;white-space:nowrap}
+.pmalite .pmalite-g-core{background:#e7f5ea;color:#0a6b2a}
+.pmalite .pmalite-g-plugin{background:#e6f0fa;color:#135e96}
+.pmalite .pmalite-g-other{background:#f0f0f1;color:#50575e}
+.pmalite .pmalite-err{background:#fcf0f1 !important}
+.pmalite .pmalite-actions{white-space:nowrap}
