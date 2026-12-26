@@ -30,6 +30,7 @@ if ( defined( 'PMALITE_DISABLE' ) && PMALITE_DISABLE ) {
 }
 
 require_once PMALITE_DIR . 'includes/class-pmalite-plugin.php';
+require_once PMALITE_DIR . 'includes/class-pmalite-credentials.php';
 require_once PMALITE_DIR . 'includes/class-pmalite-installer.php';
 require_once PMALITE_DIR . 'includes/class-pmalite-signon.php';
 require_once PMALITE_DIR . 'includes/class-pmalite-tables.php';

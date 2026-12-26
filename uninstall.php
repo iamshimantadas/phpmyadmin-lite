@@ -36,7 +36,7 @@ if ( $slug ) {
 
 $wpdb->query( 'DROP TABLE IF EXISTS `' . $wpdb->base_prefix . 'phpmyadmin_lite_db`' ); // phpcs:ignore
 
-foreach ( array( 'pmalite_settings', 'pmalite_slug', 'pmalite_blowfish', 'pmalite_pma_version', 'pmalite_db_version' ) as $opt ) {
+foreach ( array( 'pmalite_settings', 'pmalite_slug', 'pmalite_blowfish', 'pmalite_pma_version', 'pmalite_db_version', 'pmalite_credentials' ) as $opt ) {
 	delete_option( $opt );
 }
 wp_clear_scheduled_hook( 'pmalite_purge' );

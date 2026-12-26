@@ -1,7 +1,8 @@
 <?php
 /**
  * Single sign-on bridge: logged-in WordPress admin -> phpMyAdmin, using the
- * credentials from wp-config.php. No second login screen, no password stored.
+ * credentials from wp-config.php, or custom ones saved under Settings. No second
+ * login screen.
  *
  * @package PMALite
  */
@@ -53,7 +54,15 @@ final class PMALite_Signon {
 			exit;
 		}
 
-		list( $host, $port, $socket ) = self::parse_host( DB_HOST );
+		// Check the login first, so a bad one shows a readable message on the plugin page.
+		$creds = PMALite_Credentials::get();
+		$test  = is_wp_error( $creds ) ? $creds : PMALite_Credentials::db();
+		if ( is_wp_error( $test ) ) {
+			wp_safe_redirect( $home );
+			exit;
+		}
+
+		list( $host, $port, $socket ) = self::parse_host( $creds['host'] );
 
 		if ( PHP_SESSION_ACTIVE === session_status() ) {
 			session_write_close();
@@ -62,8 +71,8 @@ final class PMALite_Signon {
 		session_set_cookie_params( 0, '/', '', is_ssl(), true );
 		session_start();
 		$_SESSION                             = array();
-		$_SESSION['PMA_single_signon_user']     = DB_USER;
-		$_SESSION['PMA_single_signon_password'] = DB_PASSWORD;
+		$_SESSION['PMA_single_signon_user']     = $creds['user'];
+		$_SESSION['PMA_single_signon_password'] = $creds['password'];
 		$_SESSION['PMA_single_signon_host']     = $host;
 		if ( $port ) {
 			$_SESSION['PMA_single_signon_port'] = $port;
@@ -73,23 +82,20 @@ final class PMALite_Signon {
 		}
 		session_write_close();
 
-		wp_redirect( self::target_url() ); // phpcs:ignore WordPress.Security.SafeRedirect -- target is our own uploads URL.
+		wp_redirect( self::target_url( $creds['name'] ) ); // phpcs:ignore WordPress.Security.SafeRedirect -- target is our own uploads URL.
 		exit;
 	}
 
 	/**
 	 * Deep link inside phpMyAdmin, built from whitelisted values only.
 	 */
-	private static function target_url() {
-		global $wpdb;
+	private static function target_url( $db ) {
 		$base  = PMALite_Installer::pma_url() . 'index.php';
 		$view  = isset( $_GET['view'] ) ? sanitize_key( wp_unslash( $_GET['view'] ) ) : 'home'; // phpcs:ignore WordPress.Security.NonceVerification -- verified in handle().
 		$table = isset( $_GET['table'] ) ? sanitize_text_field( wp_unslash( $_GET['table'] ) ) : ''; // phpcs:ignore
 		if ( '' !== $table && ! preg_match( '/^[A-Za-z0-9_\$\-]{1,64}$/', $table ) ) {
 			$table = '';
 		}
-		$db = DB_NAME;
-
 		switch ( $view ) {
 			case 'db':
 				return add_query_arg( array( 'route' => '/database/structure', 'db' => $db ), $base );

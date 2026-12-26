@@ -89,15 +89,15 @@ final class PMALite_Tables {
 	}
 
 	/**
-	 * All tables in the current database with size and classification.
+	 * All tables in the selected database with size and classification.
 	 *
 	 * @return array[]
 	 */
 	public static function all() {
 		global $wpdb;
 
-		$rows = $wpdb->get_results( 'SHOW TABLE STATUS', ARRAY_A );
-		if ( ! is_array( $rows ) ) {
+		$rows = PMALite_Credentials::query( 'SHOW TABLE STATUS' );
+		if ( is_wp_error( $rows ) ) {
 			return array();
 		}
 

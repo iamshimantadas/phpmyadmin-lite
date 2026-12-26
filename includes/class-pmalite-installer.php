@@ -157,6 +157,9 @@ final class PMALite_Installer {
 	 * @return true|WP_Error
 	 */
 	public static function write_config() {
+		$creds    = PMALite_Credentials::get();
+		$no_pass = ! is_wp_error( $creds ) && '' === (string) $creds['password'];
+
 		$secret = get_option( 'pmalite_blowfish' );
 		if ( ! $secret || strlen( $secret ) < 32 ) {
 			$secret = bin2hex( random_bytes( 16 ) );
@@ -178,7 +181,7 @@ final class PMALite_Installer {
 		$lines[] = '$cfg[\'Servers\'][$i][\'SignonURL\'] = ' . var_export( $signon_url, true ) . ';';
 		$lines[] = '$cfg[\'Servers\'][$i][\'LogoutURL\'] = ' . var_export( $logout_url, true ) . ';';
 		$lines[] = '$cfg[\'Servers\'][$i][\'SignonCookieParams\'] = [\'lifetime\' => 0, \'path\' => \'/\', \'domain\' => \'\', \'secure\' => !empty($_SERVER[\'HTTPS\']) && $_SERVER[\'HTTPS\'] !== \'off\', \'httponly\' => true];';
-		$lines[] = '$cfg[\'Servers\'][$i][\'AllowNoPassword\'] = ' . var_export( '' === (string) DB_PASSWORD, true ) . ';';
+		$lines[] = '$cfg[\'Servers\'][$i][\'AllowNoPassword\'] = ' . var_export( $no_pass, true ) . ';';
 		$lines[] = '$cfg[\'Servers\'][$i][\'compress\'] = false;';
 		$lines[] = '$cfg[\'AllowArbitraryServer\'] = false;';
 		$lines[] = '$cfg[\'LoginCookieValidity\'] = 1800;';

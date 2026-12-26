@@ -20,6 +20,7 @@ final class PMALite_Admin {
 		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'assets' ) );
 		add_action( 'admin_post_pmalite_install', array( __CLASS__, 'do_install' ) );
 		add_action( 'admin_post_pmalite_save_settings', array( __CLASS__, 'do_save_settings' ) );
+		add_action( 'admin_post_pmalite_save_credentials', array( __CLASS__, 'do_save_credentials' ) );
 		add_action( 'admin_post_pmalite_clear_log', array( __CLASS__, 'do_clear_log' ) );
 	}
 
@@ -117,6 +118,85 @@ final class PMALite_Admin {
 		exit;
 	}
 
+	public static function do_save_credentials() {
+		self::guard( 'pmalite_save_credentials' );
+
+		$old    = PMALite_Credentials::saved();
+		$source = isset( $_POST['source'] ) && 'custom' === $_POST['source'] ? 'custom' : 'wpconfig';
+
+		if ( 'wpconfig' === $source ) {
+			// Forget the custom login entirely; no reason to keep a password around.
+			delete_option( PMALite_Credentials::OPTION );
+			$msg = 'Now using the wp-config.php database credentials.';
+		} else {
+			$host = isset( $_POST['db_host'] ) ? trim( sanitize_text_field( wp_unslash( $_POST['db_host'] ) ) ) : '';
+			// Name, user and password are used exactly as typed.
+			$name     = isset( $_POST['db_name'] ) ? (string) wp_unslash( $_POST['db_name'] ) : ''; // phpcs:ignore
+			$user     = isset( $_POST['db_user'] ) ? (string) wp_unslash( $_POST['db_user'] ) : ''; // phpcs:ignore
+			$password = isset( $_POST['db_password'] ) ? (string) wp_unslash( $_POST['db_password'] ) : ''; // phpcs:ignore
+			$tab      = self::tab_url( 'settings' );
+
+			if ( '' === $host || '' === $name || '' === $user ) {
+				self::flash( 'error', 'Host, database name and username are required. Nothing was changed.' );
+				wp_safe_redirect( $tab );
+				exit;
+			}
+
+			// An empty password field keeps the saved one, but only for the same host and user,
+			// so a saved password is never sent to a different server.
+			if ( '' === $password && empty( $_POST['no_password'] ) ) {
+				$kept = null;
+				if ( 'custom' === $old['source'] && $old['host'] === $host && $old['user'] === $user ) {
+					$kept = PMALite_Credentials::decrypt( $old['password'] );
+				}
+				if ( null === $kept ) {
+					self::flash( 'error', 'Enter the password, or tick "This user has no password". Nothing was changed.' );
+					wp_safe_redirect( $tab );
+					exit;
+				}
+				$password = $kept;
+			}
+			if ( ! empty( $_POST['no_password'] ) ) {
+				$password = '';
+			}
+
+			$db = PMALite_Credentials::connect( compact( 'host', 'name', 'user', 'password' ) );
+			if ( is_wp_error( $db ) ) {
+				self::flash( 'error', $db->get_error_message() . ' Nothing was changed.' );
+				wp_safe_redirect( $tab );
+				exit;
+			}
+			$db->close();
+
+			update_option(
+				PMALite_Credentials::OPTION,
+				array(
+					'source'   => 'custom',
+					'host'     => $host,
+					'name'     => $name,
+					'user'     => $user,
+					'password' => PMALite_Credentials::encrypt( $password ),
+				),
+				false
+			);
+			$msg = 'Connection successful. Custom database credentials saved.';
+		}
+
+		// AllowNoPassword in config.inc.php depends on the login in use.
+		if ( PMALite_Installer::is_installed() ) {
+			$written = PMALite_Installer::write_config();
+			if ( is_wp_error( $written ) ) {
+				self::flash( 'error', $written->get_error_message() );
+				wp_safe_redirect( self::tab_url( 'settings' ) );
+				exit;
+			}
+		}
+
+		self::flash( 'success', $msg );
+		wp_safe_redirect( self::tab_url( 'settings' ) );
+		exit;
+	}
+
 	public static function do_clear_log() {
 		self::guard( 'pmalite_clear_log' );
 		PMALite_Logger::clear();
@@ -190,6 +270,14 @@ final class PMALite_Admin {
 
 	private static function tab_tables() {
 		global $wpdb;
+
+		$creds = PMALite_Credentials::get();
+		$db    = is_wp_error( $creds ) ? $creds : PMALite_Credentials::db();
+		if ( is_wp_error( $db ) ) {
+			echo '<div class="notice notice-error inline"><p>' . esc_html( $db->get_error_message() ) . ' <a href="' . esc_url( self::tab_url( 'settings' ) ) . '">Check the database credentials</a>.</p></div>';
+			return;
+		}
+
 		$installed = PMALite_Installer::is_installed();
 		$tables    = PMALite_Tables::all();
 		$sum       = PMALite_Tables::summary( $tables );
@@ -209,11 +297,12 @@ final class PMALite_Admin {
 		echo '</div>';
 
 		printf(
-			'<p class="pmalite-meta">Database <code>%s</code> on <code>%s</code> &middot; WordPress prefix <code>%s</code> &middot; MySQL/MariaDB <code>%s</code></p>',
-			esc_html( DB_NAME ),
-			esc_html( DB_HOST ),
+			'<p class="pmalite-meta">Database <code>%s</code> on <code>%s</code> &middot; WordPress prefix <code>%s</code> &middot; MySQL/MariaDB <code>%s</code> &middot; Credentials: %s</p>',
+			esc_html( $creds['name'] ),
+			esc_html( $creds['host'] ),
 			esc_html( $wpdb->base_prefix ),
-			esc_html( $wpdb->db_version() )
+			esc_html( $db->server_info ),
+			has_filter( 'pmalite_credentials' ) ? 'filtered by code' : ( PMALite_Credentials::is_custom() ? 'custom' : 'wp-config.php' )
 		);
 
 		echo '<div class="pmalite-cards">';
@@ -382,7 +471,12 @@ final class PMALite_Admin {
 	 * ------------------------------------------------------------------- */
 
 	private static function tab_server() {
-		global $wpdb;
+		$db = PMALite_Credentials::db();
+		if ( is_wp_error( $db ) ) {
+			echo '<div class="notice notice-error inline"><p>' . esc_html( $db->get_error_message() ) . '</p></div>';
+			return;
+		}
+		$creds = PMALite_Credentials::get();
 		$all = isset( $_GET['scope'] ) && 'all' === $_GET['scope']; // phpcs:ignore WordPress.Security.NonceVerification
 
 		echo '<p>Recent statements as the <b>database server</b> saw them, from <code>performance_schema.events_statements_history_long</code>. This includes queries from phpMyAdmin and any other client, not only WordPress.</p>';
@@ -396,14 +490,12 @@ final class PMALite_Admin {
 
 		$sql = 'SELECT EVENT_ID, CURRENT_SCHEMA, SQL_TEXT, TIMER_WAIT/1000000000 AS ms, ROWS_AFFECTED, ROWS_SENT, ROWS_EXAMINED, ERRORS FROM performance_schema.events_statements_history_long WHERE SQL_TEXT IS NOT NULL';
 		if ( ! $all ) {
-			$sql = $wpdb->prepare( $sql . ' AND CURRENT_SCHEMA = %s', DB_NAME ); // phpcs:ignore
+			$sql .= " AND CURRENT_SCHEMA = '" . $db->real_escape_string( $creds['name'] ) . "'";
 		}
 		$sql .= ' ORDER BY EVENT_ID DESC LIMIT 200';
 
-		$prev = $wpdb->suppress_errors( true );
-		$rows = $wpdb->get_results( $sql, ARRAY_A ); // phpcs:ignore
-		$err  = $wpdb->last_error;
-		$wpdb->suppress_errors( $prev );
+		$rows = PMALite_Credentials::query( $sql );
+		$err  = is_wp_error( $rows ) ? $rows->get_error_message() : '';
 
 		if ( $err ) {
 			echo '<div class="notice notice-error inline"><p>Could not read performance_schema: <code>' . esc_html( $err ) . '</code><br>Your database user needs SELECT on <code>performance_schema</code>, and the server must have it enabled.</p></div>';
@@ -437,8 +529,36 @@ final class PMALite_Admin {
 	 * Tab: Settings
 	 * ------------------------------------------------------------------- */
 
+	private static function settings_credentials() {
+		$c      = PMALite_Credentials::saved();
+		$custom = 'custom' === $c['source'];
+
+		echo '<h2>Database credentials</h2>';
+		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" autocomplete="off">';
+		echo '<input type="hidden" name="action" value="pmalite_save_credentials">';
+		wp_nonce_field( 'pmalite_save_credentials' );
+		echo '<table class="form-table"><tbody>';
+		printf(
+			'<tr><th>Use</th><td><label><input type="radio" name="source" value="wpconfig"%s> wp-config.php (default)</label><br><label><input type="radio" name="source" value="custom"%s> Custom credentials</label><p class="description">The fields below are used only with "Custom credentials". The SQL Log always records the queries of WordPress itself.</p></td></tr>',
+			checked( $custom, false, false ),
+			checked( $custom, true, false )
+		);
+		printf( '<tr><th><label for="pmalite-db-host">Host</label></th><td><input type="text" id="pmalite-db-host" class="regular-text" name="db_host" value="%s" placeholder="localhost"><p class="description">Same format as DB_HOST: <code>host</code>, <code>host:3306</code> or <code>localhost:/path/to/mysql.sock</code></p></td></tr>', esc_attr( $c['host'] ) );
+		printf( '<tr><th><label for="pmalite-db-name">Database name</label></th><td><input type="text" id="pmalite-db-name" class="regular-text" name="db_name" value="%s"></td></tr>', esc_attr( $c['name'] ) );
+		printf( '<tr><th><label for="pmalite-db-user">Username</label></th><td><input type="text" id="pmalite-db-user" class="regular-text" name="db_user" value="%s" autocomplete="off"></td></tr>', esc_attr( $c['user'] ) );
+		printf(
+			'<tr><th><label for="pmalite-db-password">Password</label></th><td><input type="password" id="pmalite-db-password" class="regular-text" name="db_password" value="" placeholder="%s" autocomplete="new-password"><br><label><input type="checkbox" name="no_password" value="1"> This user has no password</label></td></tr>',
+			esc_attr( $custom ? 'Saved. Leave empty to keep it.' : '' )
+		);
+		echo '</tbody></table>';
+		submit_button( 'Test connection and save' );
+		echo '</form>';
+	}
+
 	private static function tab_settings() {
 		$s = PMALite_Plugin::settings();
+
+		self::settings_credentials();
 
 		echo '<h2>phpMyAdmin</h2><table class="form-table"><tbody>';
 		printf( '<tr><th>Installed version</th><td>%s</td></tr>', esc_html( PMALite_Installer::is_installed() ? PMALite_Installer::installed_version() : 'not installed' ) );
@@ -464,6 +584,6 @@ final class PMALite_Admin {
 		submit_button( 'Save settings' );
 		echo '</form>';
 
-		echo '<h2>Security</h2><ul class="ul-disc"><li>Only administrators can open phpMyAdmin (super admins on multisite).</li><li>Sign-in uses your wp-config.php credentials; no password is stored by this plugin.</li><li>This tool gives full control of the database. Keep it switched off on production when you do not need it: add <code>define( \'PMALITE_DISABLE\', true );</code> to wp-config.php to disable the plugin instantly.</li></ul>';
+		echo '<h2>Security</h2><ul class="ul-disc"><li>Only administrators can open phpMyAdmin (super admins on multisite).</li><li>By default sign-in uses your wp-config.php credentials and nothing is stored. A custom password is stored encrypted with a key derived from your WordPress security keys.</li><li>This tool gives full control of the database. Keep it switched off on production when you do not need it: add <code>define( \'PMALITE_DISABLE\', true );</code> to wp-config.php to disable the plugin instantly.</li></ul>';
 	}
 }
